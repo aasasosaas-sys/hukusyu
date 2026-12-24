@@ -1,0 +1,5 @@
+# 平文の学習内容・記録は絶対に載せない
+work/
+*.xlsx
+*.plain.json
+node_modules/
