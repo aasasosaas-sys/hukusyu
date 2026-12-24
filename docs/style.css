@@ -55,9 +55,10 @@ section{padding:24px 0;border-bottom:1px solid var(--line)}h2{font-size:20px;lin
 /* 動き */
 @keyframes in{from{opacity:0;transform:translateY(8px)}}@keyframes dr{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes fl{to{stroke-dashoffset:-28}}@keyframes pl{50%{opacity:.35}}@keyframes pp{0%{transform:scale(.4);opacity:0}70%{transform:scale(1.12)}}@keyframes gr{from{transform:scaleY(0)}}@keyframes mv{from{transform:translate(var(--mx),var(--my))}}@keyframes gl{0%,60%{box-shadow:0 0 0 5px #ffd95a55}}
 [data-s],[data-until]{transition:opacity .3s}.off{opacity:0!important;pointer-events:none}.off *{animation:none!important}
-.now{animation:in .45s both}
+.now{animation:in .45s both}mark.now{animation:none}
 svg .now,svg.now{animation:sn .4s both}@keyframes sn{from{opacity:0}}
 svg [class~=draw]{stroke-dasharray:1;animation:dr 1s ease-out both}
+svg g>[class~=draw]:first-child+:is(path,polygon):last-child{animation:sn .25s .75s both}
 svg [class~=stream]{stroke-dasharray:9 5;animation:fl 1s linear infinite}
 svg [class~=pulse]{animation:pl 1.5s ease-in-out infinite}
 svg [class~=pop]{transform-box:fill-box;transform-origin:center;animation:pp .5s both}
