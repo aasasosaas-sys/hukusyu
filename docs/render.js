@@ -72,7 +72,7 @@ const KINDS = {
   compare(d) {
     const n = d.cols.length, t = h('div', 'cmp'); t.style.setProperty('--n', n);
     t.append(h('div', 'c0'), ...d.cols.map(c => h('div', 'ch' + tone(c.tone), rich(c.h))));
-    for (const r of d.rows) t.append(step(h('div', 'cl', rich(r.label)), r.s), ...r.cells.map((c, i) => step(h('div', 'cc' + tone(d.cols[i].tone), rich(c)), r.s)));
+    for (const r of d.rows) t.append(step(h('div', 'cl', rich(r.label)), r.s), ...r.cells.map((c, i) => step(h('div', 'cc' + tone(d.cols[i].tone), h('span', 'cc-text', rich(c))), r.s)));
     return t;
   },
 
@@ -160,7 +160,7 @@ export function figure(kind, d) {
 }
 // 手順 n までを表示する。いま現れた要素には now が付く
 export function show(root, n) {
-  root.querySelectorAll('[data-s]').forEach(e => { const s = +e.dataset.s, u = +(e.dataset.until || 99); e.classList.toggle('off', s > n || n > u); e.classList.toggle('now', s === n && n > 1); });
+  root.querySelectorAll('[data-s], [data-until]').forEach(e => { const s = +(e.dataset.s ?? 1), u = +(e.dataset.until ?? Infinity), visible = s <= n && n <= u; e.classList.toggle('off', !visible); e.classList.toggle('now', visible && s === n && n > 1); });
   root.querySelectorAll('[data-lit]').forEach(e => { e.classList.toggle('lit', +e.dataset.lit <= n); e.classList.toggle('now', +e.dataset.lit === n); });
 }
 // 余白があれば文字を大きく、入り切らなければ小さくする（下限あり、残りはスクロール）
@@ -169,3 +169,4 @@ export function fit(area, body) {
   while (z > .74 && (body.scrollHeight > area.clientHeight - 17 || body.scrollWidth > area.clientWidth - 31)) { z -= .04; body.style.fontSize = z + 'em'; }
   return z;
 }
+

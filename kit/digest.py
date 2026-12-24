@@ -10,6 +10,61 @@ now = dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
 day = dt.date.fromisoformat(sys.argv[4]) if len(sys.argv) > 4 else now.date()
 wb = openpyxl.load_workbook(xlsx, data_only=True)
 
+# 任意の専用タブに、手動で貼った1行だけを読む。旧形式はそのまま。
+# 同じ日付の再コピーは後の行で置換し、同日の複数問題は問題ID単位に集約。
+def read_results(wb, day):
+    snapshots = {}
+    if '朝の黒板結果' not in wb.sheetnames:
+        return snapshots
+    invalid = 0
+    for row in wb['朝の黒板結果'].iter_rows(values_only=True):
+        cell = row[0] if row else None
+        if not isinstance(cell, str) or not cell.startswith('KOKUBAN1 '):
+            continue
+        try:
+            data = json.loads(cell[len('KOKUBAN1 '):])
+            if not isinstance(data, list): raise ValueError()
+            parsed = []
+            for d in data:
+                date = dt.date.fromisoformat(d['date'])
+                sec = d['sec']
+                if sec is not None and (type(sec) is not int or sec < 0): raise ValueError()
+                items = d['items']
+                if not isinstance(items, list): raise ValueError()
+                for item in items:
+                    if not isinstance(item['q'], list) or not all(isinstance(q, str) and re.fullmatch(r'Q\d+', q) for q in item['q']): raise ValueError()
+                    if type(item['unsure']) is not bool or any(item[k] is not None and type(item[k]) is not bool for k in ('ok', 'alt')): raise ValueError()
+                if date < day: parsed.append((date, d))
+            snapshots.update(parsed)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            invalid += 1
+    if invalid: print(f'朝の黒板結果: 読めない行 {invalid}件（無視）', file=sys.stderr)
+    return snapshots
+
+results = read_results(wb, day)
+feedback = defaultdict(list)
+for date, d in sorted(results.items()):
+    by_id = defaultdict(list)
+    for item in d['items']:
+        for q in set(item['q']):
+            by_id[q].append(item)
+    for q, items in by_id.items():
+        bad = any(i['ok'] is False or i['unsure'] or i['alt'] is False for i in items)
+        good = bool(items) and all(i['ok'] is True and not i['unsure'] and i['alt'] is not False for i in items)
+        feedback[q].append((date, bad, good))
+
+def feedback_score(qid):
+    history = feedback.get(qid, [])
+    if not history: return 0, ''
+    date, bad, good = history[-1]
+    if bad: return 9, '黒板で誤答・迷い（優先）'
+    streak = 0
+    for _, _, ok in reversed(history):
+        if not ok: break
+        streak += 1
+    if streak >= 2: return -min(6, 2 * streak), f'黒板で連続正解{streak}日（間隔をあける）'
+    return 0, ''
+
 def rows(name):
     it = wb[name].iter_rows(values_only=True); head = [str(c or '').strip() for c in next(it)]
     need = {'問題分析': ['問題ID', '結果', '復習状況', '科目'], '演習記録': ['演習ID', '科目']}.get(name, [])
@@ -60,6 +115,11 @@ def score(q):
     if h:
         g = (day - dt.date.fromisoformat(h[-1])).days; want = [2, 5, 10, 20][min(len(h), 4) - 1]
         s += -6 if g < want else 1; why.append(f'アプリで{len(h)}回出題・{g}日前' + ('（まだ早い）' if g < want else '（再確認の時期）'))
+    f, reason = feedback_score(q['問題ID'])
+    s += f
+    if reason: why.append(reason)
+    if q.get('自分の思考過程') or think[q['問題ID']]:
+        s += .5; why.append('思考記録あり')
     return round(s, 1), why
 
 qs = []
@@ -71,6 +131,9 @@ subj = lambda q: q['科目'] or '未分類'
 cut = lambda t, n: (t if len(t) <= n else t[:n * 2 // 3] + ' … ' + t[-n // 3:]).replace('\n', ' ')
 o = [f'# {day} の分析材料', f'問題 {len(qs)}件 / 演習 {len(ex)}件 / 最新ID {qs[-1][2]["問題ID"]}', '', '## 運用方針（有効）']
 o += [f"- {p['方針ID']} [{p['適用範囲']}] {cut(p['運用方針'], 260)}" for p in rows('運用方針') if p.get('状態') == '有効']
+yesterday = results.get(day - dt.timedelta(days=1))
+sec = yesterday['sec'] if yesterday else None
+o += ['', '## 黒板結果による量の調整', ('- 前日の計測が20分超：題材2〜3個に短縮。各題材の深さを維持し、スライドや問題の量を減らす。' if sec is not None and sec > 1200 else '- 通常は3〜4題材。前日の時間が不明なら推測しない。')]
 o += ['', '## 直近の演習（新しい順）'] + [f"- {e['演習ID']} {e['演習日'][:10]} {e['科目']} {e['教材・年度']} 得点{e['得点']}/{e['満点']} {cut(e['次回目標'], 420)}" for e in list(ex.values())[-10:][::-1]]
 o += ['', '## アプリの出題履歴（問題IDのみ）'] + ([f"- {L['date']} 復習{L['t']} 予想問題{L['plan']}" for L in led[-14:]] or ['- まだなし'])
 by = defaultdict(list)
@@ -88,3 +151,4 @@ o += ['', '## 思考の詳細（優先度上位のみ）']
 for s, w, q in sorted(qs, key=lambda x: -x[0])[:12]:
     for t in think[q['問題ID']][:6]: o.append(f"- {q['問題ID']} {t['分類']}: {cut(t['記録内容'], 200)}")
 open(out, 'w').write('\n'.join(o)); print(f'{out}: {len(qs)}問を分析、最新 {qs[-1][2]["問題ID"]}')
+

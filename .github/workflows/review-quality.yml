@@ -1,0 +1,56 @@
+name: Review rendering quality
+on:
+  pull_request:
+    paths:
+      - 'kit/**'
+      - 'docs/*.js'
+      - 'docs/style.css'
+      - '.github/workflows/review-quality.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --no-save --no-package-lock playwright
+      - run: npx playwright install --with-deps chromium
+      - run: pip install openpyxl
+      - run: python kit/test-digest.py
+      - run: node kit/build.mjs kit/example.mjs --check
+      - run: node kit/test-validation.mjs
+      - name: Before (synthetic fixtures only)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Save the proposed renderer before temporarily substituting the base.
+          mkdir -p work/originals
+          cp docs/render.js docs/style.css work/originals/
+          trap 'cp work/originals/render.js work/originals/style.css docs/' EXIT
+          git show "$BASE_SHA:docs/render.js" > docs/render.js
+          git show "$BASE_SHA:docs/style.css" > docs/style.css
+          # Base may already contain the fix on future PRs: capture, do not require failure.
+          node kit/check.mjs kit/example.mjs --regression-only || echo 'Base regression failures (see output)'
+          mv work/shots work/before
+      - name: After (synthetic fixtures, full app check)
+        run: time node kit/check.mjs kit/example.mjs
+      - name: Before and after screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: example-render-screenshots
+          path: |
+            work/before/*.png
+            work/shots/*.png
+          if-no-files-found: warn
