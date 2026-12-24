@@ -130,7 +130,7 @@ function slides(day, from) {
   const draw = () => {
     const s = list[i]; subj.textContent = s.topic.subject; ttl.replaceChildren(rich(s.title));
     segs.forEach((e, k) => e.className = (k < i ? 'full' : k === i ? 'cur' : '') + (k && list[k].ti !== list[k - 1].ti ? ' gap' : ''));
-    body = h('div', 'body k-' + s.kind, figure(s.kind, s.d)); area.replaceChildren(body); area.scrollTop = 0; step();
+    body = h('div', 'body k-' + s.kind, figure(s.kind, s.d)); show(body, n); /* 隠してから画面に出す。逆だと答えが一瞬見える */ area.replaceChildren(body); area.scrollTop = 0; step();
   };
   const step = () => {
     const s = list[i]; show(body, n); cap.replaceChildren(h('p', '', rich(s.steps[n - 1]))); cap.firstChild.className = 'in';
