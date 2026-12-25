@@ -54,6 +54,17 @@ addEventListener('online', tick); addEventListener('pageshow', e => e.persisted 
 setInterval(() => { if (!document.hidden && (S.day?.date !== today() || S.shown !== stamp())) tick(); }, 60000);
 
 const res = d => S.results[d] ??= { date: d, attempts: [] };
+// 実際に開いていた復習・テストの時間だけを加算（旧記録の時間は不明）。
+let timing = null;
+function startTimer(d) { stopTimer(); timing = { d, at: document.hidden ? null : performance.now() }; }
+function pauseTimer() {
+  if (!timing || timing.at == null) return;
+  const { d, at } = timing; timing.at = null;
+  const r = res(d); r.elapsedMs = (r.elapsedMs || 0) + Math.max(0, performance.now() - at); save(d);
+}
+function stopTimer() { pauseTimer(); timing = null; }
+addEventListener('visibilitychange', () => { if (document.hidden) pauseTimer(); else if (timing && timing.at == null) timing.at = performance.now(); });
+addEventListener('pagehide', pauseTimer);
 const save = async d => { try { await store.put('results', d, S.results[d]); } catch (e) { toast('記録を保存できませんでした。端末の空き容量を確認してください。'); } };
 
 // ---- 鍵画面
@@ -88,7 +99,7 @@ function planCard() {
   return box;
 }
 function home(keep) {
-  S.view = 'home'; S.shown = stamp(); const y = scrollY, t = today(), day = S.day, left = dnum(EXAM) - dnum(t);
+  stopTimer(); S.view = 'home'; S.shown = stamp(); const y = scrollY, t = today(), day = S.day, left = dnum(EXAM) - dnum(t);
   const hero = h('header', 'board hero');
   hero.append(h('div', 'bar', h('span', '', left > 0 ? `共通テストまで ${left}日` : left > -2 ? '共通テスト当日' : ''), btn('履歴', 'txt', history), btn('設定', 'txt', settings)));
   hero.append(h('h1', '', jp(t), h('small', '', `（${dow(t)}）`)));
@@ -123,7 +134,7 @@ function stock() {
 // ---- スライド
 function slides(day, from) {
   S.view = 'slides'; const list = day.topics.flatMap((t, ti) => t.slides.map(s => ({ ...s, topic: t, ti }))), r = res(day.date);
-  let i = Math.min(from?.i || 0, list.length - 1), n = from?.n || 1, body; r.startedAt ??= Date.now();
+  let i = Math.min(from?.i || 0, list.length - 1), n = from?.n || 1, body; r.startedAt ??= Date.now(); startTimer(day.date);
   const segs = list.map(() => h('i')), subj = h('span', 'sj'), ttl = h('h1'), area = h('div', 'area'), cap = h('div', 'cap'), dots = h('span', 'dots');
   const back = btn('もどる', 'nav', () => go(-1)), next = btn('次へ', 'nav main', () => go(1));
   const root = h('main', 'board full deck', h('div', 'segs', segs), h('div', 'top', h('div', '', subj, ttl), btn('閉じる', 'txt', leave)), area, h('div', 'tray', cap, h('div', 'ctl', back, dots, next)));
@@ -157,7 +168,7 @@ function slides(day, from) {
 function quiz(day, qs) {
   S.view = 'quiz'; const retry = !!qs, list = qs || day.quiz, log = []; let i = 0;
   const ask = () => {
-    const q = list[i], dt = q._d || day.date, r = res(dt), tries = r.attempts.filter(a => a.qid === q.id).length, alt = retry && q.alt && tries % 2 === 1, v = alt ? q.alt : q;
+    const q = list[i], dt = q._d || day.date, r = res(dt); if (timing?.d !== dt) startTimer(dt); const tries = r.attempts.filter(a => a.qid === q.id).length, alt = retry && q.alt && tries % 2 === 1, v = alt ? q.alt : q;
     let unsure = false, pick = null; const tp = day?.topics.find(t => t.id === q.topic);
     const u = btn('迷っている', 'unsure', () => { unsure = !unsure; u.setAttribute('aria-pressed', unsure); }, { 'aria-pressed': 'false' });
     const out = h('div', 'out'), cs = v.choices.map((c, k) => btn('', 'ch', () => ans(k)));
@@ -173,12 +184,37 @@ function quiz(day, qs) {
       tp ? h('p', 'sub', `${tp.subject}・`, rich(tp.title)) : null, alt ? h('p', 'sub', '同じ知識を、別の聞き方で確かめます。') : null, h('div', 'stem', rich(v.stem)), fg, h('div', 'chs', cs), u, out)); if (fg) fg.style.fontSize = '';
   };
   const end = () => {
-    const ng = log.filter(l => !l.ok), ok = log.length - ng.length;
+    stopTimer(); const ng = log.filter(l => !l.ok), ok = log.length - ng.length;
     paint(h('main', 'wrap quiz', h('div', 'board result', h('p', 'big', `${ok}`, h('small', '', ` / ${log.length}問`)), h('p', '', ng.length ? '間違えた問題だけ、聞き方を変えてもう一度。' : log.some(l => l.unsure) ? '全問正解。迷った問題は後日の解き直しに残しました。' : '全問正解。今日の復習は終わりです。')),
       h('ul', 'rl', log.map(l => h('li', l.ok ? 'ok' : 'ng', h('b', '', l.ok ? '○' : '×'), h('span', '', rich(l.v.stem.split('\n')[0]))))),
-      ng.length ? btn(`間違えた${ng.length}問に再挑戦`, 'go', () => quiz(day, ng.map(l => l.q))) : null, btn('ホームへ', ng.length ? 'line' : 'go', home)));
+      ng.length ? btn(`間違えた${ng.length}問に再挑戦`, 'go', () => quiz(day, ng.map(l => l.q))) : null, btn('結果をコピー', 'line', () => copyResults(day, list)), btn('ホームへ', ng.length ? 'line' : 'go', home)));
   };
   ask();
+}
+
+// 1行・手動コピーのみ。問題文や氏名などは含めない。
+async function copyResults(day, list) {
+  try {
+    const dates = [...new Set(list.map(q => q._d || day?.date))];
+    const days = [];
+    for (const date of dates) {
+      const d = day?.date === date ? day : await loadDay(S.index.find(e => e.date === date));
+      const r = res(date);
+      const items = d.quiz.flatMap(q => {
+        const a = r.attempts.filter(x => x.qid === q.id), main = a.filter(x => !x.alt), alt = a.filter(x => x.alt);
+        if (!a.length) return [];
+        return [{ id: q.id, q: d.topics.find(t => t.id === q.topic)?.q || [],
+          ok: main[0]?.ok ?? null, unsure: a.some(x => x.unsure), alt: alt.at(-1)?.ok ?? null }];
+      });
+      days.push({ date, sec: Number.isFinite(r.elapsedMs) ? Math.round(r.elapsedMs / 1000) : null, items });
+    }
+    const line = 'KOKUBAN1 ' + JSON.stringify(days);
+    try { await navigator.clipboard.writeText(line); toast('結果をコピーしました'); }
+    catch {
+      const field = h('textarea', 'copy-result'); field.readOnly = true; field.value = line; field.setAttribute('aria-label', 'コピーする結果');
+      document.querySelector('.copy-result')?.remove(); $app.querySelector('main').append(field); field.focus(); field.select(); toast('自動コピーできないため、選択した行をコピーしてください。');
+    }
+  } catch { toast('結果を読み込めませんでした。'); }
 }
 
 // ---- 履歴
@@ -193,7 +229,7 @@ async function history() {
     const f = first(r, day), ok = f.filter(a => a.ok).length, w = wrongs(day);
     li.firstChild.append(h('span', f.length ? 'pt' : 'pt none', f.length ? `${ok}/${day.quiz.length}` : r?.seen ? 'スライドのみ' : '未受験'));
     if (f.length) li.append(h('div', 'marks', day.quiz.map(q => { const a = r.attempts.find(z => z.qid === q.id), l = last(d, q.id); return h('i', !a ? '' : a.ok ? (a.unsure ? 'un' : 'ok') : l.ok ? 'fix' : 'ng'); })));
-    li.append(h('p', 'sub', day.topics.map(t => t.subject).filter((x, i, a) => a.indexOf(x) === i).join('・') + '　', rich(day.title)), h('div', 'row', btn('スライド', 'line', () => slides(day)), btn(f.length ? 'テストをもう一度' : '確認テスト', 'line', () => quiz(day, f.length ? day.quiz : null)), w.length ? btn(`間違い${w.length}問`, 'line', () => quiz(day, w)) : null));
+    li.append(h('p', 'sub', day.topics.map(t => t.subject).filter((x, i, a) => a.indexOf(x) === i).join('・') + '　', rich(day.title)), h('div', 'row', btn('スライド', 'line', () => slides(day)), btn(f.length ? 'テストをもう一度' : '確認テスト', 'line', () => quiz(day, f.length ? day.quiz : null)), w.length ? btn(`間違い${w.length}問`, 'line', () => quiz(day, w)) : null, f.length ? btn('結果をコピー', 'line', () => copyResults(day, day.quiz)) : null));
   }
   if (dates.length && S.view === 'history') ul.after(h('p', 'legend', [['ok', '正解'], ['un', '迷って正解'], ['fix', '解き直して正解'], ['ng', 'まだ不正解']].map(([c, t]) => h('span', '', h('i', c), t))));
 }
@@ -204,7 +240,7 @@ function settings() {
   file.onchange = async () => {
     try {
       const d = JSON.parse(await file.files[0].text()); if (d.app !== 'kokuban') throw 0; let n = 0;
-      for (const [k, v] of Object.entries(d.results)) { if (!/^\d{4}-\d\d-\d\d$/.test(k) || !Array.isArray(v.attempts)) continue; const m = res(k), seen = new Set(m.attempts.map(a => a.qid + a.at)); m.attempts = [...m.attempts, ...v.attempts.filter(a => !seen.has(a.qid + a.at))].sort((a, b) => a.at - b.at); m.finishedAt ??= v.finishedAt; m.seen ??= v.seen; m.plan = { ...v.plan, ...m.plan }; await save(k); n++; }
+      for (const [k, v] of Object.entries(d.results)) { if (!/^\d{4}-\d\d-\d\d$/.test(k) || !Array.isArray(v.attempts)) continue; const m = res(k), seen = new Set(m.attempts.map(a => a.qid + a.at)); m.attempts = [...m.attempts, ...v.attempts.filter(a => !seen.has(a.qid + a.at))].sort((a, b) => a.at - b.at); if (Number.isFinite(v.elapsedMs)) m.elapsedMs = Math.max(m.elapsedMs || 0, v.elapsedMs); m.finishedAt ??= v.finishedAt; m.seen ??= v.seen; m.plan = { ...v.plan, ...m.plan }; await save(k); n++; }
       toast(`${n}日分の記録を取り込みました。`);
     } catch { toast('このアプリの記録ファイルではないようです。'); }
   };
@@ -227,3 +263,4 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.install = e
     S.priv = saved.priv; await refresh(); home();
   } catch (e) { console.error(e); paint(h('main', 'board full', h('div', 'lock', h('h1', '', '開けませんでした'), h('p', '', '通信を確認して、もう一度読み込んでください。'), btn('読み込み直す', 'go', () => location.reload())))); }
 })();
+

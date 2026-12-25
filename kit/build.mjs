@@ -6,14 +6,25 @@ const SA = ['国語', '数学', '英語'], SB = ['理科基礎', '政経', '地�
 export function validate(d, date) {
   const E = [], W = []; const need = (c, m) => c || E.push(m);
   need(d.date === date, `date が ${date} ではない: ${d.date}`); need(d.title, 'title が無い');
-  need(d.topics?.length >= 3 && d.topics.length <= 5, 'topics は3〜5個');
+  need(d.topics?.length >= 2 && d.topics.length <= 5, 'topics は2〜5個（通常3〜4）');
   const slides = (d.topics || []).flatMap(t => t.slides || []), ids = new Set();
-  need(slides.length >= 8 && slides.length <= 14, `スライドは8〜14枚（今 ${slides.length}枚）`);
+  need(slides.length >= (d.topics?.length === 2 ? 6 : 8) && slides.length <= 14, `スライドは通常8〜14枚、短縮時6枚以上（今 ${slides.length}枚）`);
   const fig = (at, k, v, n) => {
     if (!KINDS.includes(k)) return E.push(`${at}: 図の種類 ${k}`); if (!v) return E.push(`${at}: d が無い`);
     if (k === 'svg') { need(/<svg[^>]*viewBox=/.test(v.svg || ''), `${at}: svg に viewBox が無い`); need(!/<(style|image|foreignObject|script|marker|defs|use)/.test(v.svg), `${at}: 使えないSVG要素`); }
-    const str = JSON.stringify(v), ss = [...str.matchAll(/"s":(\d+)/g), ...str.matchAll(/data-s=\\"(\d+)/g), ...str.matchAll(/\[\[(\d+)\|/g)].map(m => +m[1]);
-    if (n) { for (const s of ss) if (s > n) E.push(`${at}: 手順${s}の要素があるが steps は${n}個`); if (n > 1 && !ss.some(s => s > 1)) W.push(`${at}: 手順を進めても図が変化しない`); }
+    const ends = [], starts = [];
+    if (k === 'svg') for (const [tag] of (v.svg || '').matchAll(/<[^!?/][^>]*>/g)) {
+      const attrs = {};
+      for (const [, key, raw] of tag.matchAll(/\b(data-s|data-until)\s*=\s*([\"'][^\"']*[\"']|[^\s>]+)/g)) {
+        const val = raw.slice(1, -1);
+        need(/^[\"']\d+[\"']$/.test(raw) && +val >= 1, `${at}: ${key} は1以上の整数`); attrs[key] = +val;
+        if (n) need(+val <= n, `${at}: ${key} が手順数を超える`);
+      }
+      if (attrs['data-s'] != null) starts.push(attrs['data-s']);
+      if (attrs['data-until'] != null) { ends.push(attrs['data-until']); need((attrs['data-s'] ?? 1) <= attrs['data-until'], `${at}: data-s > data-until`); }
+    }
+    const str = JSON.stringify(v), ss = [...str.matchAll(/"s":(\d+)/g), ...str.matchAll(/\[\[(\d+)\|/g)].map(m => +m[1]).concat(starts);
+    if (n) { for (const s of ss) if (s > n) E.push(`${at}: 手順${s}の要素があるが steps は${n}個`); if (n > 1 && !ss.some(s => s > 1) && !ends.some(u => u < n)) W.push(`${at}: 手順を進めても図が変化しない`); }
     need(!/"s":|data-s/.test(str) || ss.length, `${at}: s は数値で書く`);
   };
   for (const t of d.topics || []) {
@@ -48,3 +59,4 @@ if (process.argv[1]?.endsWith('build.mjs')) {
   const L = rd('ledger.json', []).filter(x => x.date !== date); L.push({ date, t: d.topics.map(t => t.q), plan: [SA.indexOf(d.plan.a.subject), SB.indexOf(d.plan.b.subject)] }); L.sort((a, b) => a.date < b.date ? -1 : 1);
   fs.writeFileSync(D + 'ledger.json', JSON.stringify(L)); console.log(`作成: ${date}（${(txt.length / 1024).toFixed(0)}KB、暗号化済み）`);
 }
+
