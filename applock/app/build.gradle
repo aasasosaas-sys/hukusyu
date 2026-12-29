@@ -1,0 +1,33 @@
+plugins { id 'com.android.application' }
+
+// 署名鍵はリポジトリに置かない。環境変数で渡したときだけ release に署名する。
+def ks = System.getenv('ONILOCK_KEYSTORE')
+
+android {
+    namespace 'jp.onilock.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'jp.onilock.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        release {
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv('ONILOCK_KEYSTORE_PASSWORD')
+                keyAlias 'onilock'
+                keyPassword System.getenv('ONILOCK_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes { release { signingConfig ks ? signingConfigs.release : null } }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies { testImplementation 'junit:junit:4.13.2' }
