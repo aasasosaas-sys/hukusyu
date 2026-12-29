@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">鬼ロック</string>
+    <string name="guard_desc">いま開いているアプリの名前を見て、許可していないアプリを閉じます。画面の内容は保存も送信もしません。</string>
+    <string name="admin_desc">制限中に鬼ロックがアンインストールされるのを防ぎます。制限を解除すると自動でオフになります。</string>
+</resources>

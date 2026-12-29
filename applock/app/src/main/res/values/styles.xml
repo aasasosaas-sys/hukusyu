@@ -1,0 +1,25 @@
+<resources>
+    <color name="sumi">#15110F</color>
+    <color name="panel">#241D1A</color>
+    <color name="line">#463933</color>
+    <color name="kinari">#F5ECE1</color>
+    <color name="usui">#B7A79B</color>
+    <color name="oni">#E0402F</color>
+    <color name="kin">#E9B44C</color>
+
+    <style name="Oni" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sumi</item>
+        <item name="android:statusBarColor">@color/sumi</item>
+        <item name="android:navigationBarColor">@color/sumi</item>
+        <item name="android:colorAccent">@color/kin</item>
+        <item name="android:textColorPrimary">@color/kinari</item>
+        <item name="android:textColorSecondary">@color/usui</item>
+        <item name="android:alertDialogTheme">@style/OniDialog</item>
+    </style>
+    <style name="OniDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/kin</item>
+        <item name="android:colorBackground">@color/panel</item>
+        <item name="android:windowBackground">@drawable/panel</item>
+        <item name="android:windowMinWidthMinor">88%</item>
+    </style>
+</resources>
